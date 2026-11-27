@@ -6003,13 +6003,15 @@ async function runPriceRefresh(){
   const refreshStartedAt=Date.now();
   setFetchUI('⏳ Обновление цен…','var(--yellow)',true);
   const BASE='https://arb-moex-proxy.klevtsov-anton.workers.dev';
+  const forexManual=location.origin==='https://kuraksin1401-dotcom.github.io';
   const CT_MAP={EURUSD:'EURUSD_xp',UCNY:'USDCNH_xp',GOLD:'XAUUSD_xp',SILVER:'XAGUSD_xp',PLAT:'XPTUSD_xp',PALL:'XPDUSD_xp',BRENT:'BRNUSD_xp'};
   const warnings=[],details=[],cryptoQuotes={};
+  if(forexManual)details.push('cTrader: прокси ограничивает доступ с этого сайта. Цены и свопы Forex можно ввести вручную.');
   const fundingPromise=marketFunding(BASE, MARKET_PERPETUALS, requestPriceJson, details);
   const referencePromise=marketReference();
   const cryptoKeys=['BTC','ETH','XRP','TRX','SOL'];
   const cryptoPromise=Promise.allSettled(cryptoKeys.map(key=>marketCrypto(MODES[key].cryptoSymbol)));
-  const ctPromise=(async()=>{
+  const ctPromise=forexManual ? Promise.resolve({symbols:null,prices:null}) : (async()=>{
     let symbols=null;
     try{const cache=JSON.parse(localStorage.getItem('ctSymbolsCache_v2')||'null');if(cache&&Date.now()-cache.fetchedAt<3600000&&Array.isArray(cache.data))symbols=cache.data;}catch(_){}
     if(!symbols){
@@ -6119,7 +6121,7 @@ async function runPriceRefresh(){
   }
   const crossSpec=symbols&&symbols.find(s=>s.name==='EURCNH_xp');
   if(crossSpec){if(crossSpec.swapLong!=null)['teSwapL','peFxSwapL'].forEach(id=>$(id).value=crossSpec.swapLong);if(crossSpec.swapShort!=null)['teSwapS','peFxSwapS'].forEach(id=>$(id).value=crossSpec.swapShort);}
-  if(ctCount<8)warnings.push('cTrader: '+ctCount+'/8 цен');
+  if(!forexManual&&ctCount<8)warnings.push('cTrader: '+ctCount+'/8 цен');
   const swapCount=Object.keys(history).length;
   if(!swapCount)warnings.push('Фандинг MOEX недоступен');
   else if(swapCount<MARKET_PERPETUALS.length)warnings.push('MOEX: часть ставок фандинга недоступна');
@@ -6180,7 +6182,8 @@ async function runPriceRefresh(){
     $('ovwRate').textContent=rub.toFixed(2);const equivalent=$('ovwUsdEq');if(equivalent)equivalent.textContent=fmtInt(Math.round(nv('ovwRub')/rub));
   }
   const now=new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  const counts='MOEX: '+mxCount+'/'+requested.length+' · cT: '+ctCount+'/8 · BG: '+cryptoCount+'/5 · SWAP: '+swapCount+'/'+MARKET_PERPETUALS.length;
+  const forexStatus=forexManual?'cTrader: ручной ввод':'cT: '+ctCount+'/8';
+  const counts='MOEX: '+mxCount+'/'+requested.length+' · SWAP: '+swapCount+'/'+MARKET_PERPETUALS.length+' · Bitget: '+cryptoCount+'/5 · '+forexStatus;
   const settlementNote=settled.length?' · Расчётных цен: '+settled.length:'';
   const warningText=warnings.length?' · '+warnings.join('; '):'';
   setFetchUI((warnings.length?'⚠ ':'✅ ')+now+' · '+counts+settlementNote+warningText,warnings.length?'var(--orange)':'var(--green)',false);
