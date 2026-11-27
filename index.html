@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Калькулятор спредов и фандинга для фьючерсов Московской биржи">
+<title>Калькулятор спредов Мосбиржи</title>
+<style>
+  :root{color-scheme:light;--paper:#f3f6fa;--ink:#142444;--muted:#54647c;--line:#d9e2ed;--blue:#224fce;--negative:#a0273b;--positive:#116044}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 'Segoe UI',system-ui,sans-serif}
+  main{width:min(1120px,calc(100% - 2rem));margin:3rem auto 4rem}
+  header{display:flex;justify-content:space-between;align-items:end;gap:1rem;margin-bottom:1.5rem}
+  h1,h2,p{margin:0}h1{font-size:clamp(1.8rem,5vw,3.25rem);letter-spacing:-.05em;line-height:1.12}h2{font-size:1.12rem}
+  header p,.muted{color:var(--muted)}header p{margin-top:.5rem}
+  button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:.55rem;background:#fff;padding:.55rem .85rem;font-weight:650}
+  button.primary{background:var(--blue);color:white;border-color:var(--blue);white-space:nowrap}button:disabled{opacity:.55;cursor:default}
+  :focus-visible{outline:3px solid #6b8bff;outline-offset:3px}
+  .panel{border:1px solid var(--line);background:white;border-radius:.85rem;padding:clamp(.85rem,3vw,1.45rem)}
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.75rem}
+  .actions{display:flex;flex-wrap:wrap;gap:.5rem}
+  .grid{display:grid;gap:.7rem}
+  .leg{display:grid;grid-template-columns:1.3fr .88fr .72fr 1fr 1fr 1fr 1fr auto;gap:.55rem;align-items:end;padding:.8rem;border:1px solid var(--line);border-radius:.65rem}
+  label{display:grid;gap:.2rem;color:var(--muted);font-size:.875rem;font-weight:600}
+  input,select{width:100%;min-width:0;padding:.48rem .55rem;border:1px solid var(--line);border-radius:.4rem;background:#f9fbfe}
+  input,output{font-variant-numeric:tabular-nums}
+  .feed{grid-column:1/-1;font-size:.875rem;color:var(--muted);overflow-wrap:anywhere}
+  .results{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem;margin:1rem 0}
+  .result{background:#142444;color:#fff;border-radius:.75rem;padding:1rem}
+  .result p{color:#c5d4ed;font-size:.875rem}
+  output{display:block;font-size:clamp(1rem,3.4vw,1.65rem);font-weight:700;margin-top:.15rem;overflow-wrap:anywhere}
+  #status{margin-top:.78rem;min-height:1.5em}#status[data-kind="warning"]{color:var(--negative)}#status[data-kind="success"]{color:var(--positive)}
+  details{margin-top:.85rem;color:var(--muted)}summary{cursor:pointer;font-weight:650;color:var(--ink)}details p{margin-top:.45rem}
+  @media(max-width:880px){.leg{grid-template-columns:repeat(4,minmax(0,1fr))}.leg button{justify-self:start}}
+  @media(max-width:570px){main{margin:1.5rem auto 2.5rem}header{align-items:start;flex-direction:column}.leg{grid-template-columns:repeat(2,minmax(0,1fr))}.results{grid-template-columns:1fr;gap:.5rem}.result{padding:.65rem .85rem}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Калькулятор спредов</h1><p>Фьючерсы Мосбиржи · котировки, позиции и фандинг</p></div>
+    <button type="button" class="primary" id="refresh">Обновить из ИСС</button>
+  </header>
+  <section class="panel" aria-labelledby="legs-title">
+    <div class="toolbar">
+      <h2 id="legs-title">Ноги спреда</h2>
+      <div class="actions">
+        <button type="button" id="add">Добавить ногу</button>
+      </div>
+    </div>
+    <div class="grid" id="legs"></div>
+    <p class="muted" id="status" role="status">Введи свои цены или загрузи данные из ИСС. Бесплатные данные могут запаздывать.</p>
+  </section>
+  <section class="results" aria-label="Расчёт по всем ногам">
+    <div class="result"><p>Стоимость спреда</p><output id="spread">—</output></div>
+    <div class="result"><p>Изменение от цен входа</p><output id="pnl">—</output></div>
+    <div class="result"><p>Средний фандинг за день</p><output id="carry">—</output></div>
+  </section>
+  <section class="panel" aria-label="Порядок расчёта">
+    <details>
+      <summary>Единицы и формулы</summary>
+      <p>Объём — это количество контрактов. Множитель переводит одну единицу котировки в изменение стоимости одного контракта в рублях. Для контрактов с рублёвой ценой за единицу базового актива он равен размеру лота. Если котировка уже выражена в рублях за контракт, укажи 1. Для других контрактов сверь множитель со спецификацией.</p>
+      <p>Стоимость спреда — сумма цен с учётом стороны, объёма и множителя. Изменение от входа использует разницу текущей цены и цены входа. Положительный фандинг списывается с длинной позиции. Поле «Фандинг, ₽/контр.» принимает рубли на контракт за день. ИСС используется для валютных и металлических вечных фьючерсов. Для остальных инструментов введи значение вручную или 0, если фандинга нет.</p>
+      <p>Среднее из ИСС считается по доступным итоговым ставкам за последние 10 календарных дней. Комиссии и исполнение по стакану в расчёт не включены.</p>
+    </details>
+  </section>
+</main>
+<template id="leg-template">
+  <div class="leg">
+    <label>Тикер<input name="ticker" type="text" autocomplete="off" placeholder="USDRUBF" maxlength="20"></label>
+    <label>Сторона<select name="side"><option value="1">Лонг</option><option value="-1">Шорт</option></select></label>
+    <label>Контракты<input name="count" type="number" min="1" step="1" value="1"></label>
+    <label>Множитель<input name="factor" type="number" min="0" step="any" placeholder="1"></label>
+    <label>Цена входа<input name="entry" type="number" min="0" step="any" placeholder="—"></label>
+    <label>Текущая цена<input name="price" type="number" min="0" step="any" placeholder="—"></label>
+    <label>Фандинг, ₽/контр.<input name="funding" type="number" step="any" placeholder="—"></label>
+    <button type="button" class="remove" aria-label="Удалить ногу">Убрать</button>
+    <p class="feed"></p>
+  </div>
+</template>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const legs = $('legs');
+const feed = $('status');
+const endpoint = 'https://iss.moex.com/iss';
+const fundingContracts = new Set(['USDRUBF','EURRUBF','CNYRUBF','GLDRUBF','SLVRUBF']);
+const storageKey = 'moex-spread-calculator-v1';
+const rubles = new Intl.NumberFormat('ru-RU', {style:'currency', currency:'RUB', maximumFractionDigits:2});
+const moscowDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Moscow'});
+const number = value => value != null && String(value).trim() && Number.isFinite(Number(value)) ? Number(value) : null;
+const fields = row => Object.fromEntries([...row.querySelectorAll('input,select')].map(field => [field.name,field]));
+const tickerCode = value => value.trim().toUpperCase();
+
+function addLeg(saved = {}) {
+  const fragment = $('leg-template').content.cloneNode(true);
+  const row = fragment.firstElementChild;
+  const controls = fields(row);
+  for (const name of Object.keys(controls)) if (saved[name] != null) controls[name].value = saved[name];
+  legs.append(fragment);
+  return row;
+}
+
+function storeForm() {
+  const setup = [...legs.children].map(row => Object.fromEntries(
+    Object.entries(fields(row)).map(([name,field]) => [name,field.value])
+  ));
+  try { localStorage.setItem(storageKey,JSON.stringify(setup)); } catch {}
+}
+
+function renderResults() {
+  let spread = 0, pnl = 0, carry = 0;
+  let hasPrices = true, hasEntries = true, hasFunding = true;
+  for (const row of legs.children) {
+    const controls = fields(row);
+    const count = number(controls.count.value);
+    const factor = number(controls.factor.value);
+    const price = number(controls.price.value);
+    const entry = number(controls.entry.value);
+    const funding = number(controls.funding.value);
+    const size = Number(controls.side.value) * (Number.isInteger(count) && count > 0 ? count : 0);
+    hasPrices &&= Boolean(size && factor > 0 && price > 0);
+    hasEntries &&= entry > 0;
+    hasFunding &&= Boolean(size && funding !== null);
+    spread += price * size * factor;
+    pnl += (price - entry) * size * factor;
+    carry -= funding * size;
+  }
+  $('spread').textContent = hasPrices ? rubles.format(spread) : '—';
+  $('pnl').textContent = hasPrices && hasEntries ? rubles.format(pnl) : '—';
+  $('carry').textContent = hasFunding ? rubles.format(carry) : '—';
+  $('add').disabled = legs.children.length >= 6;
+  for (const row of legs.children) row.querySelector('.remove').disabled = legs.children.length <= 2;
+}
+
+function rows(block) {
+  return Array.isArray(block?.columns) && Array.isArray(block?.data)
+    ? block.data.map(row => Object.fromEntries(block.columns.map((column,index) => [column,row[index]])))
+    : [];
+}
+
+async function iss(path, query) {
+  const response = await fetch(endpoint + path + '?' + new URLSearchParams({'iss.meta':'off',...query}), {
+    cache:'no-store', signal:AbortSignal.timeout(9000)
+  });
+  if (!response.ok) throw new Error('ИСС HTTP ' + response.status);
+  return response.json();
+}
+
+async function quoteFor(ticker) {
+  const path = '/engines/futures/markets/forts/securities/' + encodeURIComponent(ticker) + '.json';
+  const data = await iss(path,{'iss.only':'securities,marketdata'});
+  const security = rows(data.securities).find(row => tickerCode(String(row.SECID || '')) === ticker);
+  const market = rows(data.marketdata).find(row => tickerCode(String(row.SECID || '')) === ticker);
+  const last = number(market?.LAST);
+  const settlement = [market?.SETTLEPRICE_CLR,market?.SETTLEPRICE,security?.LASTSETTLEPRICE,security?.PREVSETTLEPRICE]
+    .map(number).find(value => value > 0);
+  return {
+    price:last > 0 ? last : settlement,
+    kind:last > 0 ? 'последняя сделка' : 'расчётная цена',
+    time:market?.SYSTIME || market?.UPDATETIME || '',
+    lot:number(security?.LOTVOLUME),
+  };
+}
+
+async function fundingFor(ticker) {
+  const today = Date.now();
+  const path = '/history/engines/futures/markets/forts/securities/' + encodeURIComponent(ticker) + '.json';
+  const data = await iss(path,{
+    'iss.only':'history',from:moscowDate.format(today-9*86400000),till:moscowDate.format(today)
+  });
+  const daily = new Map();
+  for (const row of rows(data.history)) {
+    const rate = number(row.SWAPRATE);
+    if (row.TRADEDATE && rate !== null) daily.set(row.TRADEDATE,rate);
+  }
+  if (!daily.size) return null;
+  return {average:[...daily.values()].reduce((sum,value) => sum + value,0)/daily.size, count:daily.size};
+}
+
+async function refreshPrices() {
+  const button = $('refresh');
+  button.disabled = true;
+  feed.dataset.kind = '';
+  feed.textContent = 'Запрашиваю котировки и историю фандинга…';
+  const started = [...legs.children].map(row => ({row,ticker:tickerCode(fields(row).ticker.value)}));
+  const tickers = [...new Set(started.map(({ticker}) => ticker).filter(ticker => /^[A-Z0-9]{1,20}$/.test(ticker)))];
+  try {
+    const results = new Map(await Promise.all(tickers.map(async ticker => [
+      ticker, await Promise.allSettled([quoteFor(ticker),fundingContracts.has(ticker) ? fundingFor(ticker) : null])
+    ])));
+    let prices = 0, fundingMissing = 0, active = 0;
+    for (const {row,ticker} of started) {
+      const controls = fields(row);
+      if (!row.isConnected || tickerCode(controls.ticker.value) !== ticker || !ticker) continue;
+      active++;
+      const [priceResult,fundingResult] = results.get(ticker) || [];
+      const quote = priceResult?.value;
+      const funding = fundingResult?.value;
+      const note = [];
+      if (quote?.price > 0) {
+        controls.price.value = quote.price;
+        if (fundingContracts.has(ticker) && quote.lot > 0 && !controls.factor.value) controls.factor.value = quote.lot;
+        prices++;
+        note.push('ИСС · '+quote.kind+(quote.time ? ' · '+quote.time : ''));
+      } else {
+        note.push('ИСС не вернул цену');
+      }
+      if (fundingContracts.has(ticker)) {
+        if (funding && quote?.lot > 0) {
+          controls.funding.value = Number((funding.average * quote.lot).toFixed(6));
+          note.push('история фандинга: '+funding.count+' дн.');
+        } else {
+          fundingMissing++;
+          note.push('фандинг недоступен');
+        }
+      }
+      row.querySelector('.feed').textContent = note.join(' · ');
+    }
+    feed.dataset.kind = prices && prices === active && !fundingMissing ? 'success' : 'warning';
+    feed.textContent = !active ? 'Укажи хотя бы один тикер.'
+      : prices ? 'ИСС обновил цены для '+prices+' из '+active+' ног.'+(fundingMissing ? ' Фандинг получен частично.' : '')
+      : 'Цены из ИСС не получены. Проверь тикеры или открой страницу в браузере, который доверяет сертификату Мосбиржи. Можно ввести цены вручную.';
+    renderResults();
+    storeForm();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+let saved;
+try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
+const initial = Array.isArray(saved) && saved.length >= 2 && saved.length <= 6
+  ? saved.filter(row => row && typeof row === 'object') : [];
+for (const setup of initial.length >= 2 ? initial : [{ticker:'GLDRUBF',side:'1'},{ticker:'USDRUBF',side:'-1'}]) addLeg(setup);
+renderResults();
+
+legs.addEventListener('input', event => {
+  const field = event.target;
+  if (field.name === 'ticker') field.closest('.leg').querySelector('.feed').textContent = '';
+  renderResults();
+  storeForm();
+});
+legs.addEventListener('click', event => {
+  const button = event.target.closest('.remove');
+  if (!button || legs.children.length <= 2) return;
+  button.closest('.leg').remove();
+  renderResults();
+  storeForm();
+});
+$('add').addEventListener('click', () => {
+  if (legs.children.length >= 6) return;
+  fields(addLeg()).ticker.focus();
+  renderResults();
+  storeForm();
+});
+$('refresh').addEventListener('click', () => {
+  refreshPrices().catch(() => {
+    feed.dataset.kind = 'warning';
+    feed.textContent = 'Ошибка обновления. Проверь соединение и повтори запрос.';
+  });
+});
+</script>
+</body>
+</html>
